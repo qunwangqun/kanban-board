@@ -13,6 +13,13 @@ const { Plugin, ItemView, Modal, Notice, Menu } = obsidian;
 
 const VIEW_TYPE = 'kanban-board-view';
 
+/* 拖动阈值（像素）与触屏长按时长（毫秒） */
+const DRAG_SLOP_MOUSE = 4;
+const DRAG_SLOP_TOUCH = 10;
+const LONG_PRESS_MS = 460;
+/** 拖完/长按之后短暂屏蔽 click，避免误清空多选 */
+const CLICK_LOCK_MS = 350;
+
 const STATUSES = [
   { id: 'todo', name: '未进行', color: '#c9821f' },
   { id: 'assigned', name: '已分配', color: '#2f9e63' },
@@ -109,8 +116,6 @@ const DEFAULT_DATA = {
 class KanbanPlugin extends Plugin {
   async onload() {
     await this.loadSettings();
-
-    this.dragId = null;
 
     this.registerView(VIEW_TYPE, (leaf) => new KanbanView(leaf, this));
 
@@ -414,7 +419,7 @@ class KanbanPlugin extends Plugin {
     if (!t || !t.archived) return;
     t.archived = false;
     t.archivedAt = null;
-    const col = this.tasksIn(t.status);
+    const col = this.tasksIn(t.status).filter((x) => x.id !== t.id);
     t.order = col.length;
     this.save();
     this.refresh();
@@ -435,9 +440,12 @@ class KanbanView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
-    this.dragId = null;
+    this.drag = null;
+    this.ghostEl = null;
     this.placeholderEl = null;
     this.selection = new Set();
+    this.suppressClickUntil = 0;
+    this._blockScroll = false;
   }
 
   getViewType() {
@@ -454,10 +462,18 @@ class KanbanView extends ItemView {
 
   async onOpen() {
     this.contentEl.addClass('kb-root-container');
+    // 触屏拖拽/长按期间要挡住页面滚动：非 passive 监听才拦得住
+    this._onTouchMove = (ev) => {
+      if (this._blockScroll && ev.cancelable) ev.preventDefault();
+    };
+    document.addEventListener('touchmove', this._onTouchMove, { passive: false });
     this.render();
   }
 
   async onClose() {
+    this.cancelDrag();
+    if (this._onTouchMove) document.removeEventListener('touchmove', this._onTouchMove);
+    this._onTouchMove = null;
     this.contentEl.removeClass('kb-root-container');
   }
 
@@ -624,14 +640,11 @@ class KanbanView extends ItemView {
         this.renderCard(box, task, st);
       }
     }
-
-    this.wireList(box, st);
   }
 
   renderCard(box, task, st) {
     const card = box.createDiv({ cls: 'kb-card' });
     card.setAttr('data-id', task.id);
-    card.setAttr('draggable', 'true');
     if (this.selection.has(task.id)) card.addClass('is-selected');
 
     const icon = card.createDiv({ cls: 'kb-card-icon' });
@@ -650,119 +663,328 @@ class KanbanView extends ItemView {
       });
     }
 
-    card.addEventListener('dragstart', (ev) => {
-      this.dragId = task.id;
-      card.addClass('is-dragging');
-      try {
-        ev.dataTransfer.setData('text/plain', task.id);
-        ev.dataTransfer.effectAllowed = 'move';
-      } catch (e) {
-        /* ignore */
-      }
-    });
-
-    card.addEventListener('dragend', () => {
-      this.dragId = null;
-      card.removeClass('is-dragging');
-      this.clearPlaceholder();
-    });
-
     card.addEventListener('dblclick', () => {
       new TaskModal(this.app, this.plugin, { task }).open();
     });
 
     card.addEventListener('click', (ev) => {
+      if (Date.now() < this.suppressClickUntil) return;
       if (ev.ctrlKey || ev.metaKey) this.toggleSelect(task.id);
       else this.clearSelection();
     });
 
     card.addEventListener('contextmenu', (ev) => {
       ev.preventDefault();
-      const menu = new Menu();
-      const selIds = Array.from(this.selection);
-      if (selIds.length >= 2) {
-        menu.addItem((i) =>
-          i.setTitle('把选中的 ' + selIds.length + ' 个任务编成一组').onClick(() => {
+      this.suppressClickUntil = Date.now() + CLICK_LOCK_MS;
+      this.openCardMenu(task, { x: ev.clientX, y: ev.clientY });
+    });
+
+    this.wireCard(card, task);
+  }
+
+  /** 右键菜单 / 触屏长按菜单，两者共用 */
+  openCardMenu(task, point) {
+    const menu = new Menu();
+
+    // 手机上没有拖拽也能换状态：直接列出其余三列
+    const others = STATUSES.filter((s) => s.id !== task.status);
+    others.forEach((s) => {
+      menu.addItem((i) =>
+        i.setTitle('移到「' + s.name + '」').onClick(() => {
+          this.plugin.moveTask(task.id, s.id, 9999);
+          new Notice('已移到「' + s.name + '」');
+        })
+      );
+    });
+    if (others.length) menu.addSeparator();
+
+    const selected = this.selection.has(task.id);
+    menu.addItem((i) =>
+      i.setTitle(selected ? '取消选中' : '选中（可多选）').onClick(() => this.toggleSelect(task.id))
+    );
+
+    const selIds = Array.from(this.selection);
+    if (selIds.length >= 2) {
+      menu.addItem((i) =>
+        i
+          .setTitle('把选中的 ' + selIds.length + ' 个任务编成一组')
+          .onClick(() => {
             const gid = this.plugin.groupTasks(selIds);
             if (gid) new Notice('已编组 ' + selIds.length + ' 个任务');
             this.selection.clear();
             this.applySelection();
           })
-        );
-        menu.addSeparator();
-      }
-      if (task.group) {
-        menu.addItem((i) =>
-          i.setTitle('移出编组（只移这一个）').onClick(() => {
-            this.plugin.leaveGroup(task.id);
-            new Notice('已把「' + task.title + '」移出编组');
-          })
-        );
-        menu.addItem((i) =>
-          i.setTitle('解散该编组').onClick(() => {
-            const n = this.plugin.ungroupTasks([task.id]);
-            new Notice(n ? '已解散编组' : '这个任务没有编组');
-          })
-        );
-        menu.addSeparator();
-      }
-      menu.addItem((i) =>
-        i
-          .setTitle('编辑标题')
-          .onClick(() => new TaskModal(this.app, this.plugin, { task }).open())
       );
-      if (task.status !== 'done') {
-        menu.addItem((i) => i.setTitle('标记为已完成').onClick(() => this.plugin.moveTask(task.id, 'done', 9999)));
-      }
-      menu.addItem((i) => i.setTitle('归档').onClick(() => this.plugin.archiveTask(task.id)));
+    }
+
+    if (task.group) {
       menu.addSeparator();
       menu.addItem((i) =>
-        i
-          .setTitle('删除任务')
-          .onClick(() => {
-            this.plugin.deleteTask(task.id);
-            new Notice('已删除：' + task.title);
-          })
+        i.setTitle('移出编组（只移这一个）').onClick(() => {
+          this.plugin.leaveGroup(task.id);
+          new Notice('已把「' + task.title + '」移出编组');
+        })
       );
-      menu.showAtMouseEvent(ev);
-    });
+      menu.addItem((i) =>
+        i.setTitle('解散该编组').onClick(() => {
+          const n = this.plugin.ungroupTasks([task.id]);
+          new Notice(n ? '已解散编组' : '这个任务没有编组');
+        })
+      );
+    }
+
+    menu.addSeparator();
+    menu.addItem((i) =>
+      i.setTitle('编辑标题').onClick(() => new TaskModal(this.app, this.plugin, { task }).open())
+    );
+    if (task.status !== 'done') {
+      menu.addItem((i) => i.setTitle('标记为已完成').onClick(() => this.plugin.moveTask(task.id, 'done', 9999)));
+    }
+    menu.addItem((i) => i.setTitle('归档').onClick(() => this.plugin.archiveTask(task.id)));
+    menu.addSeparator();
+    menu.addItem((i) =>
+      i
+        .setTitle('删除任务')
+        .onClick(() => {
+          this.plugin.deleteTask(task.id);
+          new Notice('已删除：' + task.title);
+        })
+    );
+
+    if (typeof menu.showAtPosition === 'function') menu.showAtPosition({ x: point.x, y: point.y });
+    else menu.showAtMouseEvent(point);
   }
 
-  wireList(box, st) {
-    box.addEventListener('dragover', (ev) => {
-      if (!this.dragId) return;
-      ev.preventDefault();
-      try {
-        ev.dataTransfer.dropEffect = 'move';
-      } catch (e) {
-        /* ignore */
-      }
-      this.placePlaceholder(this.slotAt(box, ev.clientY));
-    });
+  /* ---------- 拖拽（鼠标 + 触屏，Pointer Events） ---------- */
 
-    box.addEventListener('dragleave', (ev) => {
-      if (!this.dragId) return;
-      const to = ev.relatedTarget;
-      if (to && box.contains(to)) return;
-      this.clearPlaceholder();
-    });
-
-    box.addEventListener('drop', (ev) => {
-      if (!this.dragId) return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      const id = this.dragId;
-      const slot = this.slotAt(box, ev.clientY);
-      this.clearPlaceholder();
-      const task = this.plugin.task(id);
-      let opts = { group: slot.group };
-      // 同列里松手在编组框之外 → 明确脱离编组，否则拖不出组
-      if (slot.group === undefined && task && task.group && task.status === st.id) {
-        opts = { group: null };
-      }
-      this.plugin.moveTask(id, st.id, slot.index, opts);
-    });
+  setScrollLock(on) {
+    this._blockScroll = !!on;
+    if (on) document.body.addClass('kb-dragging');
+    else if (!this.drag) document.body.removeClass('kb-dragging');
   }
+
+  wireCard(card, task) {
+    let press = null;
+
+    const detach = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+    };
+
+    const clearTimer = () => {
+      if (press && press.longTimer) {
+        clearTimeout(press.longTimer);
+        press.longTimer = null;
+      }
+    };
+
+    const reset = () => {
+      clearTimer();
+      card.removeClass('is-armed');
+      this.setScrollLock(false);
+      press = null;
+    };
+
+    const onDown = (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest('.kb-card-arch')) return;
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      if (this.drag || press) return;
+
+      press = {
+        pointerId: ev.pointerId,
+        mouse: ev.pointerType === 'mouse',
+        x0: ev.clientX,
+        y0: ev.clientY,
+        x: ev.clientX,
+        y: ev.clientY,
+        mode: 'pending',
+        longTimer: null,
+      };
+
+      if (!press.mouse) {
+        press.longTimer = setTimeout(() => {
+          if (!press || press.mode !== 'pending') return;
+          press.mode = 'armed';
+          press.x0 = press.x;
+          press.y0 = press.y;
+          card.addClass('is-armed');
+          this.setScrollLock(true);
+          try {
+            if (navigator.vibrate) navigator.vibrate(12);
+          } catch (e) {
+            /* 不支持震动就算了 */
+          }
+        }, LONG_PRESS_MS);
+      }
+
+      window.addEventListener('pointermove', onMove, { passive: false });
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onCancel);
+    };
+
+    const onMove = (ev) => {
+      if (!press || ev.pointerId !== press.pointerId) return;
+      press.x = ev.clientX;
+      press.y = ev.clientY;
+      const dx = ev.clientX - press.x0;
+      const dy = ev.clientY - press.y0;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+
+      if (press.mode === 'pending') {
+        if (press.mouse) {
+          if (dist >= DRAG_SLOP_MOUSE) {
+            clearTimer();
+            press.mode = 'drag';
+            this.startDrag(card, task, ev);
+          }
+        } else if (dist >= DRAG_SLOP_TOUCH) {
+          if (Math.abs(dx) > Math.abs(dy) * 1.35) {
+            // 明显横向滑动 → 直接拖（换列），不和纵向滚动抢
+            clearTimer();
+            press.mode = 'drag';
+            this.setScrollLock(true);
+            this.startDrag(card, task, ev);
+          } else {
+            // 纵向先动 → 认为是滚动列表，放弃这次手势
+            reset();
+            detach();
+            return;
+          }
+        }
+      } else if (press.mode === 'armed' && dist >= DRAG_SLOP_MOUSE) {
+        press.mode = 'drag';
+        this.startDrag(card, task, ev);
+      }
+
+      if (press.mode === 'drag') {
+        if (ev.cancelable) ev.preventDefault();
+        this.moveDrag(ev);
+      }
+    };
+
+    const onUp = (ev) => {
+      if (!press || ev.pointerId !== press.pointerId) return;
+      const mode = press.mode;
+      const point = { x: ev.clientX, y: ev.clientY };
+      if (mode === 'drag') {
+        this.finishDrag(point);
+        this.suppressClickUntil = Date.now() + CLICK_LOCK_MS;
+      } else if (mode === 'armed') {
+        // 长按后没移动 → 当作右键菜单
+        this.suppressClickUntil = Date.now() + CLICK_LOCK_MS;
+        this.openCardMenu(task, point);
+      }
+      reset();
+      detach();
+    };
+
+    const onCancel = () => {
+      this.cancelDrag();
+      reset();
+      detach();
+    };
+
+    card.addEventListener('pointerdown', onDown);
+  }
+
+  startDrag(card, task, ev) {
+    const r = card.getBoundingClientRect();
+    this.drag = { id: task.id, offX: ev.clientX - r.left, offY: ev.clientY - r.top, card };
+    card.addClass('is-dragging');
+
+    const ghost = card.cloneNode(true);
+    ghost.classList.add('kb-drag-ghost');
+    ghost.classList.remove('is-dragging', 'is-selected', 'is-armed');
+    ghost.style.width = r.width + 'px';
+    ghost.style.left = r.left + 'px';
+    ghost.style.top = r.top + 'px';
+    const col = card.closest ? card.closest('.kb-column') : null;
+    const color = col && col.style ? col.style.getPropertyValue('--kb-color') : '';
+    if (color) ghost.style.setProperty('--kb-color', color);
+    document.body.appendChild(ghost);
+    this.ghostEl = ghost;
+
+    document.body.addClass('kb-dragging');
+    this.setScrollLock(true);
+    this.placeholderH = r.height;
+  }
+
+  moveDrag(ev) {
+    if (!this.ghostEl || !this.drag) return;
+    this.ghostEl.style.left = ev.clientX - this.drag.offX + 'px';
+    this.ghostEl.style.top = ev.clientY - this.drag.offY + 'px';
+
+    const box = this.listAt(ev.clientX, ev.clientY);
+    if (!box) {
+      this.clearPlaceholder();
+      return;
+    }
+    this.autoScroll(box, ev.clientX, ev.clientY);
+    this.placePlaceholder(this.slotAt(box, ev.clientY));
+  }
+
+  finishDrag(point) {
+    const drag = this.drag;
+    const box = this.listAt(point.x, point.y);
+    const slot = box ? this.slotAt(box, point.y) : null;
+    const status = box ? (box.getAttr ? box.getAttr('data-status') : box.dataset.status) : null;
+    const task = drag ? this.plugin.task(drag.id) : null;
+    this.cancelDrag();
+    if (!drag || !box || !slot || !status) return;
+
+    let opts = { group: slot.group };
+    // 同列里松手在编组框之外 → 明确脱离编组，否则拖不出组
+    if (slot.group === undefined && task && task.group && task.status === status) opts = { group: null };
+    this.plugin.moveTask(drag.id, status, slot.index, opts);
+  }
+
+  cancelDrag() {
+    if (this.ghostEl && this.ghostEl.parentElement) this.ghostEl.parentElement.removeChild(this.ghostEl);
+    this.ghostEl = null;
+    if (this.drag && this.drag.card) this.drag.card.removeClass('is-dragging');
+    this.drag = null;
+    this.placeholderH = 0;
+    this.clearPlaceholder();
+    this.setScrollLock(false);
+    document.body.removeClass('kb-dragging');
+  }
+
+  /** 手指/鼠标下面的那一列；落在列头或列间空隙时按水平距离取最近的一列 */
+  listAt(x, y) {
+    const lists = Array.prototype.slice.call(this.contentEl.querySelectorAll('.kb-list'));
+    if (!lists.length) return null;
+    for (const el of lists) {
+      const r = el.getBoundingClientRect();
+      if (x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 46 && y <= r.bottom + 46) return el;
+    }
+    let best = null;
+    let bestD = Infinity;
+    for (const el of lists) {
+      const r = el.getBoundingClientRect();
+      const d = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+      if (d < bestD) {
+        bestD = d;
+        best = el;
+      }
+    }
+    return bestD <= 120 ? best : null;
+  }
+
+  autoScroll(box, x, y) {
+    const r = box.getBoundingClientRect();
+    const edge = 34;
+    if (y < r.top + edge) box.scrollTop -= 16;
+    else if (y > r.bottom - edge && y <= r.bottom + edge) box.scrollTop += 16;
+
+    const board = this.contentEl.querySelector('.kb-board');
+    if (!board) return;
+    const br = board.getBoundingClientRect();
+    if (y < br.top || y > br.bottom) return;
+    if (x < br.left + 46) board.scrollLeft -= 14;
+    else if (x > br.right - 46) board.scrollLeft += 14;
+  }
+
 
   /**
    * 计算落点：返回 { container, before, index, group }
@@ -828,6 +1050,7 @@ class KanbanView extends ItemView {
       this.placeholderEl = document.createElement('div');
       this.placeholderEl.className = 'kb-placeholder';
     }
+    if (this.placeholderH) this.placeholderEl.style.height = Math.round(this.placeholderH) + 'px';
     const host = slot.container || this.contentEl;
     if (slot.before && slot.before.parentElement === host) {
       host.insertBefore(this.placeholderEl, slot.before);

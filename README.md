@@ -21,6 +21,7 @@ Select several cards with Ctrl/Cmd-click and group them: grouped cards are wrapp
 - Archive column: archived tasks show their complete status timeline
 - Long titles wrap to the column width; the card editor is a multi-line textarea (Enter saves, Shift+Enter inserts a line break)
 - Optional Excalidraw handwriting font for card titles
+- **Works on phones**: drag with a finger, long-press a card for the full menu, columns scroll sideways on narrow screens
 - All data lives in the plugin's `data.json` — no notes are created or modified
 
 ---
@@ -57,6 +58,22 @@ Obsidian 里的四列看板：**未进行 / 已分配 / 进行中 / 已完成**�
 | 归档 | 已完成卡片悬停时右上角的归档图标；或右键 → 归档；或列标题的「归档」一次归档全部 |
 | 查看归档 | 顶栏「归档 N」按钮 |
 | 恢复 / 删除归档任务 | 归档面板里每条右侧的按钮 |
+
+## 手机 / 平板
+
+从 1.3.0 起拖拽改成指针事件（Pointer Events），鼠标和手指都能拖：
+
+| 想做的事 | 手机上怎么做 |
+|---|---|
+| 换状态 | 手指按住卡片**横向**一拖，松手落在目标列就行（不用长按） |
+| 同列调顺序 | 长按卡片约半秒，卡片浮起后上下拖到目标位置松手 |
+| 打开完整菜单 | 长按卡片（不移动）后松手，等同电脑上右键：换状态、选中、编组/解散、编辑、归档、删除都在里面 |
+| 多选编组 | 长按 →「选中（可多选）」逐张加进来 → 顶栏「编组」 |
+| 新建任务 | 列标题右边的 `+` |
+| 编辑标题 | 长按 →「编辑标题」（也可以双击卡片） |
+| 看别的列 | 看板整体左右滑动，一屏大约露出一列半 |
+
+手机上纵向滑动是滚动列表、横向滑动是拖卡片，两者不打架。
 
 ### 编组规则
 
@@ -122,6 +139,7 @@ Obsidian 里的四列看板：**未进行 / 已分配 / 进行中 / 已完成**�
 
 ## 更新记录
 
+- **1.3.0**：**手机可用**——拖拽改成 Pointer Events（手指横向拖动换列、长按后上下拖调顺序），长按松手等同右键（菜单里新增「移到…」直接改状态）；窄屏一屏约一列半、看板整体左右滑；触屏上归档按钮常显；顺带修了恢复归档任务时 order 多算一位的小问题。
 - **1.2.2**：编辑/新建任务的标题框改为多行——随内容自动长高、超过弹窗宽度自动换行，Shift + 回车换行、回车保存；标题里保留换行，卡片上按原样分行显示（列内超长仍然自动折行）。
 - **1.2.1**：编组判定不再看左右邻居——①列内移动"本列只有这一条"的组员不再丢组；②换分区时落在组员下方/上方不再被自动并入该组（跨列只改状态，换组请在同一列里拖进框）；③组里只剩 1 条任务时自动清空组号。
 - **1.2.0**：修好拖不出编组（同列拖到虚线框外即出组），状态切换后同组任务自动聚拢共用一个框，编组虚线加粗；右键新增「移出编组（只移这一个）」。

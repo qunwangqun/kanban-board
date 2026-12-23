@@ -1,7 +1,7 @@
 {
   "id": "kanban-board",
   "name": "Grouped Kanban Board",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "minAppVersion": "1.4.0",
   "description": "A four-column task board: drag tasks between statuses, group selected tasks into dashed frames that move together, record status timestamps silently, and review the full timeline after archiving.",
   "author": "qunwangqun",

@@ -220,8 +220,19 @@
   font-size: 13px;
   cursor: grab;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  /* 纵向滑动交给列表滚动，横向滑动交给拖拽 */
+  touch-action: pan-y;
   width: 100%;
   box-sizing: border-box;
+  transition: box-shadow 120ms ease, transform 120ms ease;
+}
+
+/* 触屏长按已就绪（可以拖着走了） */
+.kb-card.is-armed {
+  box-shadow: 0 0 0 2px var(--kb-color), 0 4px 14px color-mix(in srgb, var(--kb-color) 40%, transparent);
+  transform: scale(0.985);
 }
 
 .kb-card:hover {
@@ -282,6 +293,28 @@
   border-radius: 9px;
   border: 1.5px dashed var(--kb-color);
   background-color: color-mix(in srgb, var(--kb-color) 12%, transparent);
+}
+
+/* 跟着手指/鼠标走的浮起卡片 */
+.kb-drag-ghost {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0.94;
+  transform: rotate(-1.2deg) scale(1.02);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.3);
+  cursor: grabbing;
+}
+
+/* 拖动中：全局 grabbing 且禁止选中文字 */
+body.kb-dragging {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.kb-dragging .kb-card {
+  cursor: grabbing;
 }
 
 /* 弹窗 */
@@ -451,4 +484,68 @@
 .kb-archive-ops button.mod-warning:hover {
   background-color: color-mix(in srgb, var(--text-error) 16%, transparent);
   border-color: var(--text-error);
+}
+
+/* ------------------------------------------------------------------ */
+/* 窄屏（手机）适配                                                    */
+/* ------------------------------------------------------------------ */
+
+/* 触屏设备没有 hover：归档按钮常显一半，列头按钮加大点按热区 */
+@media (hover: none) {
+  .kb-card-arch {
+    opacity: 0.55;
+  }
+
+  .kb-col-add,
+  .kb-col-arch {
+    padding: 3px 6px;
+    font-size: 12px;
+  }
+}
+
+/* 平板竖屏 / 手机：四列并排装不下，改成横向滑动，一屏露出约一列半 */
+@media (max-width: 780px) {
+  .kb-toolbar {
+    padding: 8px 10px 0;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .kb-toolbar-title {
+    font-size: 12px;
+  }
+
+  .kb-board {
+    margin: 2px 6px 8px;
+    padding: 8px;
+    gap: 8px;
+    border-radius: 14px;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .kb-column {
+    flex: 0 0 76vw;
+    min-width: 76vw;
+    scroll-snap-align: start;
+  }
+
+  .kb-card {
+    padding: 7px 9px;
+    font-size: 13px;
+  }
+
+  .kb-card-title {
+    font-size: 15px;
+    line-height: 1.4;
+  }
+
+  /* 手机上点按目标大一点 */
+  .kb-card-arch {
+    padding: 4px;
+  }
+
+  .kb-modal .kb-textarea {
+    font-size: 16px; /* 避免 iOS 聚焦时页面放大 */
+  }
 }
