@@ -1,0 +1,454 @@
+/* Kanban Board —— 四列看板 */
+
+.kb-root-container {
+  padding: 0 !important;
+  overflow: hidden;
+}
+
+.kb-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 6px;
+}
+
+/* 顶栏 */
+.kb-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px 2px;
+  flex: 0 0 auto;
+}
+
+.kb-toolbar-title {
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.kb-toolbar-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+
+.kb-tbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.kb-tbtn:hover {
+  color: var(--text-normal);
+  background-color: var(--background-modifier-hover);
+}
+
+.kb-tbtn svg {
+  opacity: 0.85;
+}
+
+/* 多选工具条 */
+.kb-selbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px dashed var(--text-faint);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.kb-selbar-count {
+  color: var(--text-normal);
+}
+
+.kb-sbtn {
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+  cursor: pointer;
+  color: var(--text-normal);
+  background-color: var(--background-modifier-hover);
+}
+
+.kb-sbtn:hover {
+  border-color: var(--text-accent);
+  color: var(--text-accent);
+}
+
+.kb-sbtn.is-disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.kb-sbtn-ghost {
+  background-color: transparent;
+  color: var(--text-muted);
+}
+
+/* 整个工作区 */
+.kb-board {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+  margin: 4px 14px 14px;
+  padding: 14px;
+  border: 1.5px solid var(--background-modifier-border);
+  border-radius: 18px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* 列 */
+.kb-column {
+  flex: 1 1 0;
+  min-width: 168px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-radius: 14px;
+  border: 1.5px solid var(--kb-color);
+  background-color: color-mix(in srgb, var(--kb-color) 14%, transparent);
+  padding: 8px 6px 6px;
+}
+
+.kb-col-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px 8px;
+  flex: 0 0 auto;
+}
+
+.kb-col-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--kb-color);
+  letter-spacing: 0.04em;
+}
+
+.kb-col-count {
+  font-size: 11px;
+  color: var(--text-faint);
+  background-color: color-mix(in srgb, var(--kb-color) 22%, transparent);
+  border-radius: 999px;
+  padding: 0 6px;
+  line-height: 16px;
+}
+
+.kb-col-add,
+.kb-col-arch {
+  margin-left: auto;
+  cursor: pointer;
+  color: var(--text-faint);
+  border-radius: 6px;
+  padding: 1px 4px;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.kb-col-arch + .kb-col-add,
+.kb-col-arch {
+  margin-left: 4px;
+}
+
+.kb-col-add:hover,
+.kb-col-arch:hover {
+  color: var(--kb-color);
+  background-color: color-mix(in srgb, var(--kb-color) 18%, transparent);
+}
+
+/* 卡片列表 */
+.kb-list {
+  flex: 1 1 auto;
+  min-height: 24px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 4px 4px;
+}
+
+.kb-empty {
+  color: var(--text-faint);
+  font-size: 12px;
+  text-align: center;
+  padding: 10px 0;
+}
+
+/* 编组框：同组的任务用虚线框圈在一起 */
+.kb-group {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 13px;
+  border: 2.6px dashed color-mix(in srgb, var(--kb-color) 82%, transparent);
+  background-color: color-mix(in srgb, var(--kb-color) 8%, transparent);
+}
+
+.kb-group.is-group-active {
+  border-color: var(--kb-color);
+  background-color: color-mix(in srgb, var(--kb-color) 15%, transparent);
+}
+
+/* 卡片 */
+.kb-card {
+  --kb-card-bg: color-mix(in srgb, var(--kb-color) 18%, var(--background-primary));
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  border: 1.5px solid var(--kb-color);
+  background-color: var(--kb-card-bg);
+  color: var(--text-normal);
+  font-size: 13px;
+  cursor: grab;
+  user-select: none;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.kb-card:hover {
+  background-color: color-mix(in srgb, var(--kb-color) 26%, var(--background-primary));
+}
+
+.kb-card.is-dragging {
+  opacity: 0.45;
+}
+
+.kb-card.is-selected {
+  box-shadow: 0 0 0 2px var(--kb-color), 0 0 10px color-mix(in srgb, var(--kb-color) 45%, transparent);
+}
+
+.kb-card-icon {
+  display: inline-flex;
+  color: var(--kb-color);
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+/* 任务文字：Excalidraw 的手写字体（小赖体，拉丁字用 Virgil），长文本按列宽自动换行 */
+.kb-card-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  font-family: 'Xiaolai', 'Virgil', 'Excalifont', 'Comic Shanns', 'Segoe Print', 'Bradley Hand ITC',
+    '楷体', 'KaiTi', 'STKaiti', 'Comic Sans MS', cursive;
+  font-size: 14px;
+  letter-spacing: 0.01em;
+}
+
+.kb-card-arch {
+  flex: 0 0 auto;
+  display: inline-flex;
+  color: var(--kb-color);
+  opacity: 0;
+  cursor: pointer;
+  padding: 1px;
+  border-radius: 4px;
+}
+
+.kb-card:hover .kb-card-arch {
+  opacity: 0.75;
+}
+
+.kb-card-arch:hover {
+  opacity: 1;
+  background-color: color-mix(in srgb, var(--kb-color) 26%, transparent);
+}
+
+/* 拖拽落点 */
+.kb-placeholder {
+  height: 28px;
+  border-radius: 9px;
+  border: 1.5px dashed var(--kb-color);
+  background-color: color-mix(in srgb, var(--kb-color) 12%, transparent);
+}
+
+/* 弹窗 */
+.kb-modal .kb-input {
+  width: 100%;
+  margin: 4px 0 10px;
+}
+
+/* 标题输入框：多行、随内容自动长高、超长按弹窗宽度自动换行 */
+.kb-modal .kb-input.kb-textarea {
+  min-height: 34px;
+  max-height: 240px;
+  overflow-y: auto;
+  resize: vertical;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+}
+
+.kb-modal .kb-input-hint {
+  margin: -6px 0 10px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.kb-status-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.kb-chip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--kb-color);
+  color: var(--kb-color);
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+.kb-chip:hover {
+  opacity: 0.9;
+}
+
+.kb-chip.is-active {
+  opacity: 1;
+  background-color: color-mix(in srgb, var(--kb-color) 22%, transparent);
+  font-weight: 600;
+}
+
+.kb-modal-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* 归档面板 */
+.kb-archive-modal {
+  max-width: 720px;
+}
+
+.kb-archive-empty {
+  color: var(--text-muted);
+}
+
+.kb-archive-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 62vh;
+  overflow-y: auto;
+}
+
+.kb-archive-item {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background-color: var(--background-secondary);
+}
+
+.kb-archive-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.kb-archive-title {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.kb-archive-when {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.kb-archive-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border-left: 1px solid var(--background-modifier-border);
+  padding-left: 10px;
+  margin-left: 3px;
+}
+
+.kb-tl-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.kb-tl-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-left: -14px;
+  background-color: var(--kb-color, var(--text-muted));
+  flex: 0 0 auto;
+}
+
+.kb-tl-text {
+  color: var(--kb-color, var(--text-normal));
+}
+
+.kb-tl-time {
+  margin-left: auto;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.kb-tl-item.is-archive .kb-tl-text {
+  color: var(--text-muted);
+}
+
+.kb-tl-item.is-archive .kb-tl-dot {
+  background-color: var(--text-faint);
+}
+
+.kb-archive-span {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.kb-archive-ops {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+/* 删除按钮：描边红字，避免整块红底太重 */
+.kb-archive-ops button.mod-warning {
+  background-color: transparent;
+  color: var(--text-error);
+  border: 1px solid color-mix(in srgb, var(--text-error) 50%, transparent);
+  box-shadow: none;
+}
+
+.kb-archive-ops button.mod-warning:hover {
+  background-color: color-mix(in srgb, var(--text-error) 16%, transparent);
+  border-color: var(--text-error);
+}
